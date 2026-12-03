@@ -1,0 +1,378 @@
+public abstract class Person {
+    private final String id;
+    private String name;
+    private String email;
+
+    public Person(String id, String name, String email) {
+        if (id == null || id.isBlank() || name == null || name.isBlank()) {
+            throw new IllegalArgumentException("ID and Name cannot be empty.");
+        }
+        this.id = id.trim().toUpperCase();
+        this.name = name.trim();
+        this.email = (email == null) ? "" : email.trim();
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        if (name != null && !name.isBlank()) {
+            this.name = name.trim();
+        }
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public abstract String getRole();
+
+    public abstract String toCsvRow();
+}
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+public class Student extends Person implements Gradable {
+    private final Map<String, Double> courseGrades;
+
+    public Student(String id, String name, String email) {
+        super(id, name, email);
+        this.courseGrades = new LinkedHashMap<>();
+    }
+
+    @Override
+    public String getRole() {
+        return "Student";
+    }
+
+    @Override
+    public void enrollCourse(String courseCode) {
+        if (courseCode == null || courseCode.isBlank()) {
+            throw new IllegalArgumentException("Course code cannot be empty.");
+        }
+        String normalized = courseCode.trim().toUpperCase();
+        courseGrades.putIfAbsent(normalized, null);
+    }
+
+    @Override
+    public void assignGrade(String courseCode, double grade) {
+        if (grade < 0.0 || grade > 100.0) {
+            throw new IllegalArgumentException("Grade must be between 0 and 100.");
+        }
+        String normalized = courseCode.trim().toUpperCase();
+        if (!courseGrades.containsKey(normalized)) {
+            throw new IllegalArgumentException("Student is not enrolled in " + normalized);
+        }
+        courseGrades.put(normalized, grade);
+    }
+
+    @Override
+    public double calculateAverage() {
+        double sum = 0.0;
+        int gradedCount = 0;
+        for (Double grade : courseGrades.values()) {
+            if (grade != null) {
+                sum += grade;
+                gradedCount++;
+            }
+        }
+        return gradedCount == 0 ? 0.0 : sum / gradedCount;
+    }
+
+    @Override
+    public String getStanding() {
+        boolean hasGrades = courseGrades.values().stream().anyMatch(g -> g != null);
+        if (!hasGrades) {
+            return "Enrolled (No Grades)";
+        }
+        return calculateAverage() >= 60.0 ? "Good Standing" : "Academic Probation";
+    }
+
+    public Map<String, Double> getCourseGrades() {
+        return Collections.unmodifiableMap(courseGrades);
+    }
+
+    public String getFormattedCourses() {
+        if (courseGrades.isEmpty()) {
+            return "None";
+        }
+        return courseGrades.entrySet().stream()
+                .map(e -> e.getKey() + ":" + (e.getValue() == null ? "N/A" : String.format("%.1f", e.getValue())))
+                .collect(Collectors.joining(", "));
+    }
+
+    @Override
+    public String toCsvRow() {
+        // Format: id,name,email,CS101:88.5;MATH201:N/A
+        String coursesSerialized = courseGrades.entrySet().stream()
+                .map(e -> e.getKey() + ":" + (e.getValue() == null ? "NA" : e.getValue()))
+                .collect(Collectors.joining(";"));
+        return String.join(",", getId(), getName(), getEmail(), coursesSerialized);
+    }
+
+    public static Student fromCsvRow(String line) {
+        String[] parts = line.split(",", -1);
+        if (parts.length < 3) {
+            throw new IllegalArgumentException("Corrupt CSV row: " + line);
+        }
+        Student student = new Student(parts[0], parts[1], parts[2]);
+        if (parts.length >= 4 && !parts[3].isBlank()) {
+            String[] entries = parts[3].split(";");
+            for (String entry : entries) {
+                String[] kv = entry.split(":");
+                if (kv.length == 2) {
+                    student.enrollCourse(kv[0]);
+                    if (!kv[1].equals("NA")) {
+                        student.assignGrade(kv[0], Double.parseDouble(kv[1]));
+                    }
+                }
+            }
+        }
+        return student;
+    }
+}
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+
+public class FileStorage {
+    private final Path filePath;
+
+    public FileStorage(String fileName) {
+        this.filePath = Paths.get(fileName);
+    }
+
+    public List<Student> loadStudents() {
+        List<Student> students = new ArrayList<>();
+        if (!Files.exists(filePath)) {
+            return students;
+        }
+        try {
+            List<String> lines = Files.readAllLines(filePath);
+            for (String line : lines) {
+                if (!line.isBlank() && !line.startsWith("ID,")) {
+                    students.add(Student.fromCsvRow(line));
+                }
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            System.out.println("Warning: Could not read saved data (" + e.getMessage() + ")");
+        }
+        return students;
+    }
+
+    public void saveStudents(Collection<Student> students) {
+        List<String> lines = new ArrayList<>();
+        lines.add("ID,Name,Email,Courses");
+        for (Student s : students) {
+            lines.add(s.toCsvRow());
+        }
+        try {
+            Files.write(filePath, lines);
+        } catch (IOException e) {
+            System.out.println("Error saving data to file: " + e.getMessage());
+        }
+    }
+}
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+public class StudentManager {
+    private final Map<String, Student> students = new LinkedHashMap<>();
+    private final FileStorage storage;
+
+    public StudentManager(FileStorage storage) {
+        this.storage = storage;
+        for (Student s : storage.loadStudents()) {
+            students.put(s.getId(), s);
+        }
+    }
+
+    public void addStudent(Student student) {
+        if (students.containsKey(student.getId())) {
+            throw new IllegalArgumentException("Student ID " + student.getId() + " already exists.");
+        }
+        students.put(student.getId(), student);
+        save();
+    }
+
+    public void enrollStudentInCourse(String studentId, String courseCode) {
+        Student student = findById(studentId);
+        if (student == null) {
+            throw new IllegalArgumentException("Student not found: " + studentId);
+        }
+        student.enrollCourse(courseCode);
+        save();
+    }
+
+    public void recordGrade(String studentId, String courseCode, double grade) {
+        Student student = findById(studentId);
+        if (student == null) {
+            throw new IllegalArgumentException("Student not found: " + studentId);
+        }
+        student.assignGrade(courseCode, grade);
+        save();
+    }
+
+    public Student findById(String id) {
+        if (id == null) return null;
+        return students.get(id.trim().toUpperCase());
+    }
+
+    public List<Student> searchByName(String query) {
+        String lower = query.trim().toLowerCase();
+        return students.values().stream()
+                .filter(s -> s.getName().toLowerCase().contains(lower))
+                .collect(Collectors.toList());
+    }
+
+    public List<Student> getAllStudents() {
+        return new ArrayList<>(students.values());
+    }
+
+    public void printReport(List<Student> list, String title) {
+        System.out.println("\n=== " + title + " ===");
+        if (list.isEmpty()) {
+            System.out.println("No student records found.");
+            return;
+        }
+        System.out.printf("%-8s | %-18s | %-20s | %6s | %-22s | %s%n",
+                "ID", "NAME", "STANDING", "AVG", "COURSES", "EMAIL");
+        System.out.println("--------------------------------------------------------------------------------------------------------");
+        for (Student s : list) {
+            System.out.printf("%-8s | %-18s | %-20s | %6.2f | %-22s | %s%n",
+                    s.getId(),
+                    s.getName(),
+                    s.getStanding(),
+                    s.calculateAverage(),
+                    s.getFormattedCourses(),
+                    s.getEmail());
+        }
+        System.out.println("--------------------------------------------------------------------------------------------------------");
+    }
+
+    private void save() {
+        storage.saveStudents(students.values());
+    }
+}
+import java.util.List;
+import java.util.Scanner;
+
+public class Main {
+    public static void main(String[] args) {
+        FileStorage storage = new FileStorage("students.csv");
+        StudentManager manager = new StudentManager(storage);
+
+        // Seed starter records only if no file exists yet
+        if (manager.getAllStudents().isEmpty()) {
+            seedInitialData(manager);
+        }
+
+        Scanner scanner = new Scanner(System.in);
+        boolean running = true;
+
+        while (running) {
+            System.out.println("\n=== Student Management System ===");
+            System.out.println("1. Add New Student");
+            System.out.println("2. Enrol Student in Course");
+            System.out.println("3. Assign Grade");
+            System.out.println("4. Search Student (by ID or Name)");
+            System.out.println("5. Full Student Report");
+            System.out.println("0. Exit");
+            System.out.print("Select an option: ");
+
+            String choice = scanner.nextLine().trim();
+
+            try {
+                switch (choice) {
+                    case "1":
+                        System.out.print("Student ID (e.g., S104): ");
+                        String id = scanner.nextLine();
+                        System.out.print("Full Name: ");
+                        String name = scanner.nextLine();
+                        System.out.print("Email: ");
+                        String email = scanner.nextLine();
+                        manager.addStudent(new Student(id, name, email));
+                        System.out.println("Student added and saved to students.csv.");
+                        break;
+
+                    case "2":
+                        System.out.print("Student ID: ");
+                        String enrolId = scanner.nextLine();
+                        System.out.print("Course Code (e.g., CS101): ");
+                        String course = scanner.nextLine();
+                        manager.enrollStudentInCourse(enrolId, course);
+                        System.out.println("Enrolment saved.");
+                        break;
+
+                    case "3":
+                        System.out.print("Student ID: ");
+                        String gradeId = scanner.nextLine();
+                        System.out.print("Course Code: ");
+                        String gradeCourse = scanner.nextLine();
+                        System.out.print("Grade (0 - 100): ");
+                        double grade = Double.parseDouble(scanner.nextLine().trim());
+                        manager.recordGrade(gradeId, gradeCourse, grade);
+                        System.out.println("Grade recorded and saved.");
+                        break;
+
+                    case "4":
+                        System.out.print("Enter Student ID or Name to search: ");
+                        String query = scanner.nextLine().trim();
+                        Student exact = manager.findById(query);
+                        if (exact != null) {
+                            manager.printReport(List.of(exact), "Search Result (Exact ID Match)");
+                        } else {
+                            List<Student> matches = manager.searchByName(query);
+                            manager.printReport(matches, "Search Results for '" + query + "'");
+                        }
+                        break;
+
+                    case "5":
+                        manager.printReport(manager.getAllStudents(), "All Students Report");
+                        break;
+
+                    case "0":
+                        running = false;
+                        System.out.println("Data saved in students.csv. Goodbye!");
+                        break;
+
+                    default:
+                        System.out.println("Invalid choice. Please enter 0-5.");
+                }
+            } catch (IllegalArgumentException e) {
+                System.out.println("Error: " + e.getMessage());
+            }
+        }
+        scanner.close();
+    }
+
+    private static void seedInitialData(StudentManager manager) {
+        Student s1 = new Student("S101", "Aarav Sharma", "aarav@university.edu");
+        s1.enrollCourse("CS101");
+        s1.assignGrade("CS101", 88.5);
+        s1.enrollCourse("MATH201");
+        s1.assignGrade("MATH201", 91.0);
+
+        Student s2 = new Student("S102", "Priya Nair", "priya@university.edu");
+        s2.enrollCourse("CS101");
+        s2.assignGrade("CS101", 54.0);
+        s2.enrollCourse("ENG105");
+
+        manager.addStudent(s1);
+        manager.addStudent(s2);
+    }
+}
