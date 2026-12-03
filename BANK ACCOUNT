@@ -1,0 +1,53 @@
+import java.util.ArrayList;
+import java.util.List;
+
+public class BankAccount {
+    private final String accountHolder;
+    private double balance;
+    private final List<String> transactions;
+
+    public BankAccount(String accountHolder, double initialDeposit) {
+        if (initialDeposit < 0) {
+            throw new IllegalArgumentException("Initial deposit cannot be negative.");
+        }
+        this.accountHolder = accountHolder;
+        this.balance = initialDeposit;
+        this.transactions = new ArrayList<>();
+        transactions.add(String.format("Account opened for %s | Balance: $%.2f", accountHolder, balance));
+    }
+
+    public void deposit(double amount) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("Deposit amount must be greater than zero.");
+        }
+        balance += amount;
+        transactions.add(String.format("Deposited: +$%.2f | Balance: $%.2f", amount, balance));
+    }
+
+    public void withdraw(double amount) throws InsufficientFundsException {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("Withdrawal amount must be greater than zero.");
+        }
+        if (amount > balance) {
+            transactions.add(String.format("Failed withdrawal attempt: -$%.2f (Insufficient funds)", amount));
+            throw new InsufficientFundsException(
+                String.format("Cannot withdraw $%.2f. Current balance is $%.2f.", amount, balance)
+            );
+        }
+        balance -= amount;
+        transactions.add(String.format("Withdrew:  -$%.2f | Balance: $%.2f", amount, balance));
+    }
+
+    public double getBalance() {
+        return balance;
+    }
+
+    public void printTransactions() {
+        System.out.println("\n--- Transaction History (" + accountHolder + ") ---");
+        for (String record : transactions) {
+            System.out.println(record);
+        }
+        System.out.println("------------------------------------------");
+    }
+}
+
