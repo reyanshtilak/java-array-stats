@@ -1,0 +1,203 @@
+public class Item {
+    private final String code;
+    private String name;
+    private double price;
+    private int quantity;
+
+    public Item(String code, String name, double price, int quantity) {
+        if (code == null || code.isBlank()) {
+            throw new IllegalArgumentException("Item code cannot be empty.");
+        }
+        if (price < 0 || quantity < 0) {
+            throw new IllegalArgumentException("Price and quantity cannot be negative.");
+        }
+        this.code = code.trim().toUpperCase();
+        this.name = name.trim();
+        this.price = price;
+        this.quantity = quantity;
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public double getPrice() {
+        return price;
+    }
+
+    public int getQuantity() {
+        return quantity;
+    }
+
+    public void setQuantity(int quantity) {
+        if (quantity < 0) {
+            throw new IllegalArgumentException("Quantity cannot be negative.");
+        }
+        this.quantity = quantity;
+    }
+}
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+public class InventoryManager {
+    private final Map<String, Item> items = new HashMap<>();
+
+    public void addItem(Item item) {
+        items.put(item.getCode(), item);
+    }
+
+    public Item getItem(String code) {
+        return items.get(code.trim().toUpperCase());
+    }
+
+    public boolean updateQuantity(String code, int newQuantity) {
+        Item item = getItem(code);
+        if (item == null) {
+            return false;
+        }
+        item.setQuantity(newQuantity);
+        return true;
+    }
+
+    public List<Item> getSortedByName() {
+        List<Item> list = new ArrayList<>(items.values());
+        list.sort(Comparator.comparing(Item::getName, String.CASE_INSENSITIVE_ORDER));
+        return list;
+    }
+
+    public List<Item> getSortedByPrice() {
+        List<Item> list = new ArrayList<>(items.values());
+        list.sort(Comparator.comparingDouble(Item::getPrice));
+        return list;
+    }
+
+    public List<Item> getSortedByQuantity() {
+        List<Item> list = new ArrayList<>(items.values());
+        list.sort(Comparator.comparingInt(Item::getQuantity));
+        return list;
+    }
+
+    public List<Item> getLowStockItems(int threshold) {
+        return items.values().stream()
+                .filter(item -> item.getQuantity() <= threshold)
+                .sorted(Comparator.comparingInt(Item::getQuantity))
+                .collect(Collectors.toList());
+    }
+
+    public void printItems(String title, List<Item> list) {
+        System.out.println("\n=== " + title + " ===");
+        if (list.isEmpty()) {
+            System.out.println("No items found.");
+            return;
+        }
+        System.out.printf("%-10s | %-20s | %10s | %8s%n", "CODE", "NAME", "PRICE", "QTY");
+        System.out.println("---------------------------------------------------------");
+        for (Item item : list) {
+            System.out.printf("%-10s | %-20s | %10.2f | %8d%n",
+                    item.getCode(), item.getName(), item.getPrice(), item.getQuantity());
+        }
+        System.out.println("---------------------------------------------------------");
+    }
+}
+import java.util.Scanner;
+
+public class Main {
+    public static void main(String[] args) {
+        InventoryManager inventory = new InventoryManager();
+        seedSampleData(inventory);
+
+        Scanner scanner = new Scanner(System.in);
+        boolean running = true;
+
+        while (running) {
+            System.out.println("\n--- Inventory Menu ---");
+            System.out.println("1. View sorted by Name");
+            System.out.println("2. View sorted by Price");
+            System.out.println("3. View sorted by Quantity");
+            System.out.println("4. Low-Stock Report");
+            System.out.println("5. Add / Update Item");
+            System.out.println("6. Look up by Item Code");
+            System.out.println("0. Exit");
+            System.out.print("Choose an option: ");
+
+            String choice = scanner.nextLine().trim();
+
+            switch (choice) {
+                case "1":
+                    inventory.printItems("Inventory (Sorted by Name)", inventory.getSortedByName());
+                    break;
+                case "2":
+                    inventory.printItems("Inventory (Sorted by Price)", inventory.getSortedByPrice());
+                    break;
+                case "3":
+                    inventory.printItems("Inventory (Sorted by Quantity)", inventory.getSortedByQuantity());
+                    break;
+                case "4":
+                    System.out.print("Enter low-stock threshold (e.g., 5): ");
+                    try {
+                        int threshold = Integer.parseInt(scanner.nextLine().trim());
+                        inventory.printItems("Low-Stock Report (<= " + threshold + ")",
+                                inventory.getLowStockItems(threshold));
+                    } catch (NumberFormatException e) {
+                        System.out.println("Invalid number.");
+                    }
+                    break;
+                case "5":
+                    handleAddItem(scanner, inventory);
+                    break;
+                case "6":
+                    System.out.print("Enter item code: ");
+                    String code = scanner.nextLine().trim();
+                    Item found = inventory.getItem(code);
+                    if (found == null) {
+                        System.out.println("Item not found.");
+                    } else {
+                        System.out.printf("Found: [%s] %s | Price: %.2f | Qty: %d%n",
+                                found.getCode(), found.getName(), found.getPrice(), found.getQuantity());
+                    }
+                    break;
+                case "0":
+                    running = false;
+                    System.out.println("Exiting inventory.");
+                    break;
+                default:
+                    System.out.println("Invalid option. Try again.");
+            }
+        }
+        scanner.close();
+    }
+
+    private static void handleAddItem(Scanner scanner, InventoryManager inventory) {
+        try {
+            System.out.print("Enter item code (e.g., KB-101): ");
+            String code = scanner.nextLine();
+            System.out.print("Enter item name: ");
+            String name = scanner.nextLine();
+            System.out.print("Enter price: ");
+            double price = Double.parseDouble(scanner.nextLine().trim());
+            System.out.print("Enter quantity: ");
+            int qty = Integer.parseInt(scanner.nextLine().trim());
+
+            inventory.addItem(new Item(code, name, price, qty));
+            System.out.println("Item saved.");
+        } catch (IllegalArgumentException e) {
+            System.out.println("Error: " + e.getMessage());
+        }
+    }
+
+    private static void seedSampleData(InventoryManager inventory) {
+        inventory.addItem(new Item("KB-101", "Mechanical Keyboard", 3499.00, 12));
+        inventory.addItem(new Item("MS-204", "Wireless Mouse", 1299.00, 4));
+        inventory.addItem(new Item("MN-305", "27-inch Monitor", 18500.00, 2));
+        inventory.addItem(new Item("CB-401", "USB-C Cable", 499.00, 25));
+        inventory.addItem(new Item("HD-502", "Noise-Cancelling Headset", 6999.00, 5));
+    }
+}
